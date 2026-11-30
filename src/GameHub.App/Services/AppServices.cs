@@ -24,6 +24,7 @@ public static class AppServices
     public static RankingRepository Rankings { get; private set; } = null!;
     public static JourneyService Journey { get; private set; } = null!;
     public static CsvExchange Exchange { get; private set; } = null!;
+    public static LibraryEnricher Enricher { get; private set; } = null!;
     public static LibraryImportService Importer { get; private set; } = null!;
     public static ProfileRepository Profiles { get; private set; } = null!;
     public static SettingsRepository Settings { get; private set; } = null!;
@@ -76,6 +77,7 @@ public static class AppServices
         Images = new ImageCache(Http, Paths.ImagesDir);
         Launcher = new GameLauncher(Games);
         Backup = new BackupService(Paths, Db);
+        Enricher = new LibraryEnricher(Games, Sources, Metadata, Images);
 
         var registry = new WindowsRegistry();
         Importer = new LibraryImportService(Games, Sources, new IPlatformScanner[]

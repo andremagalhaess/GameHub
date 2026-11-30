@@ -45,6 +45,18 @@ Em **Biblioteca › Atualizar biblioteca**. Nada roda sozinho em segundo plano.
 | Riot (VALORANT, LoL) | "Programas instalados" | `RiotClientServices.exe --launch-product=…` | não |
 | Xbox / PC Game Pass / Microsoft Store | pastas `XboxGames` com `MicrosoftGame.config` | executável do jogo | medidas pelo GameHub |
 
+### Capas, informações e horas dos jogos importados
+
+- **Horas da Steam sem chave:** o GameHub lê `userdata\<conta>\config\localconfig.vdf`, o arquivo onde a própria Steam grava o tempo jogado e a última vez jogada de cada jogo. São as mesmas horas da biblioteca da Steam. Com a Steam Web API configurada, vale o maior valor.
+- **Capas e informações:** depois de *Atualizar biblioteca*, o GameHub busca capa, fundo, logo, descrição e gêneros dos jogos que vieram sem.
+  - Jogos da Steam usam o ID exato da loja.
+  - Os demais só recebem um resultado cujo nome bate com o do jogo, inclusive números como "26" ou "II", para evitar capa errada.
+  - O nome do jogo, a nota e as horas não mudam.
+  - O botão **Buscar capas (N)**, na Biblioteca, faz a mesma busca quando você quiser, e **Parar** interrompe.
+  - Jogos que não forem encontrados podem ser completados um a um em *Atualizar informações online*.
+- **Não são jogos:** SDKs, launchers, Social Club, antitrapaça, redistribuíveis e Wallpaper Engine são ignorados. Versões anteriores podem ter importado alguns deles. Na próxima atualização, eles são retirados, mas só se você não tiver registrado nada neles.
+- **Mesmo jogo em duas lojas:** se dois launchers apontam para a mesma pasta de instalação (ex.: FC 26 pela Steam e pelo EA app), vira uma entrada só.
+
 ### Steam Web API (opcional)
 
 1. Gere a chave em <https://steamcommunity.com/dev/apikey> (domínio: qualquer, ex. `localhost`).

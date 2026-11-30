@@ -14,7 +14,7 @@ public class MetadataTests
         ]}
         """;
 
-    private const string SteamDetails = """
+    internal const string SteamDetails = """
         {"1091500":{"success":true,"data":{
           "type":"game","name":"Cyberpunk 2077","steam_appid":1091500,"required_age":"18",
           "detailed_description":"<p>Detalhada</p>",

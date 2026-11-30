@@ -20,6 +20,7 @@ public sealed class GameSourceRepository
     }
 
     public List<GameSourceLink> ForGame(long gameId) => Select("SELECT * FROM game_sources WHERE game_id = @g ORDER BY source;", ("@g", gameId));
+    public List<GameSourceLink> All() => Select("SELECT * FROM game_sources;");
     public List<GameSourceLink> ForSource(string source) => Select("SELECT * FROM game_sources WHERE source = @s;", ("@s", source));
 
     public void Upsert(GameSourceLink l)

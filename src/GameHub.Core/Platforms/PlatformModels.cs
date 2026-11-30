@@ -62,3 +62,37 @@ public sealed class WindowsRegistry : IRegistryReader
         catch (Exception) { return Array.Empty<string>(); }
     }
 }
+
+/// <summary>Reconhece programas que aparecem nas lojas/registro mas não são jogos (SDKs, launchers, utilitários).</summary>
+public static class PlatformFilters
+{
+    private static readonly string[] NonGameWords =
+    {
+        "SDK", "Redistributable", "Redist", "Runtime", "Anti-Cheat", "AntiCheat", "EasyAntiCheat", "BattlEye",
+        "Social Club", "Launcher", "Overlay", "Installer", "Prerequisites", "DirectX", "Visual C++", "Driver",
+        "Dedicated Server", "Benchmark", "Wallpaper Engine", "Soundtrack", "Steamworks", "Proton", "Steam Linux Runtime",
+    };
+
+    public static bool IsNonGame(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return true;
+        foreach (var w in NonGameWords)
+        {
+            var i = name.IndexOf(w, StringComparison.OrdinalIgnoreCase);
+            if (i < 0) continue;
+            // Só conta como palavra inteira.
+            var before = i == 0 || !char.IsLetterOrDigit(name[i - 1]);
+            var after = i + w.Length >= name.Length || !char.IsLetterOrDigit(name[i + w.Length]);
+            if (before && after) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Pasta normalizada para comparar instalações (sem barra final, minúsculas, separador do Windows).</summary>
+    public static string? NormalizeDir(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir)) return null;
+        var d = dir.Trim().Trim('"').Replace('/', '\\').TrimEnd('\\');
+        return d.Length < 4 ? null : d.ToLowerInvariant(); // ignora raízes como "C:\"
+    }
+}

@@ -13,7 +13,7 @@ public sealed class SteamLocalScanner : IPlatformScanner
     // Ferramentas/redistribuíveis que aparecem como "apps" mas não são jogos.
     private static readonly HashSet<string> NonGameAppIds = new()
     {
-        "228980", "1070560", "1391110", "1628350", "1493710", "2180100", "1826330", "250820", "365670", "223850",
+        "228980", "1070560", "1391110", "1628350", "1493710", "2180100", "1826330", "250820", "365670", "223850", "431960" /* Wallpaper Engine */,
     };
 
     private readonly IRegistryReader _registry;
@@ -53,6 +53,7 @@ public sealed class SteamLocalScanner : IPlatformScanner
                     if (lib["path"] is { } path) libraries.Add(path);
         }
 
+        var playtime = ReadLocalPlaytime(steam);
         var games = new Dictionary<string, DetectedGame>();
         foreach (var lib in libraries.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -70,7 +71,9 @@ public sealed class SteamLocalScanner : IPlatformScanner
                     // StateFlags bit 4 = totalmente instalado
                     var installed = int.TryParse(state!["StateFlags"], out var flags) && (flags & 4) == 4;
                     var dir = state["installdir"] is { } d ? Path.Combine(apps, "common", d) : null;
-                    games[id] = new DetectedGame(Platform, id, name, dir, null, $"steam://rungameid/{id}", IsInstalled: installed);
+                    playtime.TryGetValue(id, out var pt);
+                    games[id] = new DetectedGame(Platform, id, name, dir, null, $"steam://rungameid/{id}", IsInstalled: installed,
+                        PlaytimeMinutes: pt.Minutes > 0 ? pt.Minutes : null, LastPlayedAt: pt.LastPlayed);
                 }
                 catch (Exception) { /* manifesto corrompido: ignora */ }
             }
@@ -78,7 +81,49 @@ public sealed class SteamLocalScanner : IPlatformScanner
         return new(Platform, games.Values.ToList());
     }
 
-    internal static bool IsTool(string name) =>
+    /// <summary>
+    /// Horas e última vez jogada, gravadas pela própria Steam em userdata\&lt;conta&gt;\config\localconfig.vdf
+    /// (o mesmo número que aparece na biblioteca da Steam). Arquivo local: não precisa de chave nem de login.
+    /// Com várias contas no PC, vale o maior valor.
+    /// </summary>
+    public static Dictionary<string, (long Minutes, DateTimeOffset? LastPlayed)> ReadLocalPlaytime(string steamPath)
+    {
+        var result = new Dictionary<string, (long, DateTimeOffset?)>();
+        var userdata = Path.Combine(steamPath, "userdata");
+        if (!Directory.Exists(userdata)) return result;
+        foreach (var user in Directory.EnumerateDirectories(userdata))
+        {
+            var file = Path.Combine(user, "config", "localconfig.vdf");
+            if (!File.Exists(file)) continue;
+            try
+            {
+                var apps = VdfNode.Parse(ReadShared(file))
+                    .Child("UserLocalConfigStore")?.Child("Software")?.Child("Valve")?.Child("Steam")?.Child("apps");
+                if (apps is null) continue;
+                foreach (var (appId, node) in apps.Children)
+                {
+                    long.TryParse(node["Playtime"], out var minutes);
+                    DateTimeOffset? last = long.TryParse(node["LastPlayed"], out var unix) && unix > 0 ? DateTimeOffset.FromUnixTimeSeconds(unix) : null;
+                    if (minutes <= 0 && last is null) continue;
+                    if (result.TryGetValue(appId, out var cur))
+                        result[appId] = (Math.Max(cur.Item1, minutes), cur.Item2 is null || (last is not null && last > cur.Item2) ? last : cur.Item2);
+                    else result[appId] = (minutes, last);
+                }
+            }
+            catch (Exception) { /* arquivo em uso ou corrompido: segue sem horas */ }
+        }
+        return result;
+    }
+
+    /// <summary>Lê mesmo com a Steam aberta (ela mantém o arquivo aberto para escrita).</summary>
+    private static string ReadShared(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(fs, System.Text.Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    internal static bool IsTool(string name) => PlatformFilters.IsNonGame(name) ||
         name.StartsWith("Steamworks", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("Proton", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("Steam Linux Runtime", StringComparison.OrdinalIgnoreCase) ||

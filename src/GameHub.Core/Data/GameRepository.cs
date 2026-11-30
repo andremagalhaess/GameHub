@@ -267,6 +267,23 @@ public sealed class GameRepository
         return true;
     }
 
+    /// <summary>True se o usuário já registrou algo pessoal no jogo (nota, status, favorito, horas, review, memória, sessão ou ranking).</summary>
+    public bool HasPersonalData(long id)
+    {
+        var g = Get(id);
+        if (g is null) return false;
+        if (g.PersonalRating is not null || g.Status != GameStatus.None || g.IsFavorite || g.PlaytimeMinutes > 0
+            || g.StartedAt is not null || g.FinishedAt is not null || g.HasHltb) return true;
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT (SELECT COUNT(*) FROM reviews WHERE game_id = @g) + (SELECT COUNT(*) FROM memories WHERE game_id = @g)
+                 + (SELECT COUNT(*) FROM play_sessions WHERE game_id = @g) + (SELECT COUNT(*) FROM ranking_items WHERE game_id = @g);
+            """;
+        cmd.Add("@g", id);
+        return (long)cmd.ExecuteScalar()! > 0;
+    }
+
     public void MarkLaunched(long gameId, DateTimeOffset when) =>
         Exec("UPDATE games SET last_played_at = @v, updated_at = @u WHERE id = @id;", gameId, when.ToDb());
 

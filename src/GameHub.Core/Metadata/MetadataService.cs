@@ -51,6 +51,10 @@ public sealed class MetadataService
         return new MetadataSearchResponse(ordered, errors.OrderBy(e => e.Provider).ToList());
     }
 
+    /// <summary>Detalhes direto pelo ID do provedor (ex.: appid da Steam), sem busca por nome.</summary>
+    public Task<GameMetadata?> GetDetailsAsync(string provider, string providerId, CancellationToken ct = default) =>
+        GetDetailsAsync(new GameSearchResult { Provider = provider, ProviderId = providerId, Name = "" }, ct);
+
     public async Task<GameMetadata?> GetDetailsAsync(GameSearchResult result, CancellationToken ct = default)
     {
         if (_detailsCache.TryGetValue((result.Provider, result.ProviderId), out var cached)) return cached;

@@ -26,6 +26,13 @@
                         <TextBlock Text="Atualizar biblioteca" />
                     </StackPanel>
                 </Button>
+                <Button x:Name="EnrichButton" Click="Enrich_Click" Visibility="Collapsed"
+                        ToolTipService.ToolTip="Busca capa, fundo e informações dos jogos que ainda não têm (Steam pelo ID; os demais só quando o nome bate)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xEB9F;" FontSize="14" />
+                        <TextBlock x:Name="EnrichButtonText" Text="Buscar capas" />
+                    </StackPanel>
+                </Button>
                 <Button Style="{StaticResource GhPrimaryButton}" Click="Add_Click">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE710;" FontSize="14" />

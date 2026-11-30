@@ -39,6 +39,7 @@ public sealed partial class LibraryPage : Page
         _coverWidth = ThemeService.CoverWidth;
         RefreshFilterOptions();
         Reload();
+        UpdateEnrichButton();
         if (e.Parameter as string == ImportOnOpen && e.NavigationMode == NavigationMode.New) Import_Click(this, new RoutedEventArgs());
     }
 
@@ -138,6 +139,8 @@ public sealed partial class LibraryPage : Page
             ShowReport(report);
             RefreshFilterOptions();
             Reload();
+            // Logo em seguida, completa capas e informações do que veio sem (você pode parar a qualquer momento).
+            if (AppServices.Enricher.Pending().Count > 0) await EnrichAsync(keepReport: true);
         }
         catch (Exception ex)
         {
@@ -151,6 +154,80 @@ public sealed partial class LibraryPage : Page
         {
             ImportButton.IsEnabled = true;
             ImportBusy.IsActive = false;
+            UpdateEnrichButton();
+        }
+    }
+
+    // ---------- Capas e informações ----------
+
+    private CancellationTokenSource? _enrichCts;
+
+    private void UpdateEnrichButton()
+    {
+        if (_enrichCts is not null) return;
+        var pending = AppServices.Enricher.Pending().Count;
+        EnrichButton.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EnrichButtonText.Text = $"Buscar capas ({pending})";
+    }
+
+    private async void Enrich_Click(object sender, RoutedEventArgs e)
+    {
+        if (_enrichCts is not null) { _enrichCts.Cancel(); return; }
+        await EnrichAsync(keepReport: false);
+    }
+
+    private async Task EnrichAsync(bool keepReport)
+    {
+        var pending = AppServices.Enricher.Pending();
+        if (pending.Count == 0) return;
+        _enrichCts = new CancellationTokenSource();
+        var previousTitle = ImportInfo.IsOpen && keepReport ? ImportInfo.Title : null;
+        EnrichButton.Visibility = Visibility.Visible;
+        EnrichButtonText.Text = "Parar";
+        ImportBusy.IsActive = true;
+        var progress = new Progress<(int Done, int Total, string Title)>(p =>
+        {
+            ImportInfo.Severity = InfoBarSeverity.Informational;
+            ImportInfo.Title = $"Buscando capas e informações: {Math.Min(p.Done + 1, p.Total)} de {p.Total}";
+            ImportInfo.Message = p.Title;
+            ImportInfo.IsOpen = true;
+        });
+        try
+        {
+            var report = await Task.Run(() => AppServices.Enricher.EnrichAsync(pending, progress, _enrichCts.Token));
+            var lines = new List<string>();
+            if (previousTitle is not null) lines.Add(previousTitle);
+            if (report.NotFound > 0)
+                lines.Add($"Sem resultado com o mesmo nome: {string.Join(", ", report.NotFoundTitles.Take(8))}{(report.NotFound > 8 ? "…" : "")}. Abra o jogo e use Atualizar informações online para escolher manualmente.");
+            lines.AddRange(report.Problems.Take(5));
+            ImportInfo.Severity = report.Failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+            ImportInfo.Title = $"Capas e informações: {report.Completed} jogo(s) completado(s)";
+            ImportInfo.Message = string.Join("\n", lines);
+            ImportInfo.IsOpen = true;
+        }
+        catch (OperationCanceledException)
+        {
+            ImportInfo.Severity = InfoBarSeverity.Informational;
+            ImportInfo.Title = "Busca de capas interrompida";
+            ImportInfo.Message = "O que já foi baixado ficou salvo. Clique em Buscar capas para continuar.";
+            ImportInfo.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao completar capas", ex);
+            ImportInfo.Severity = InfoBarSeverity.Error;
+            ImportInfo.Title = "Não foi possível buscar as capas";
+            ImportInfo.Message = ex.Message;
+            ImportInfo.IsOpen = true;
+        }
+        finally
+        {
+            _enrichCts.Dispose();
+            _enrichCts = null;
+            ImportBusy.IsActive = false;
+            RefreshFilterOptions();
+            Reload();
+            UpdateEnrichButton();
         }
     }
 
@@ -162,6 +239,8 @@ public sealed partial class LibraryPage : Page
         if (r.Updated > 0) parts.Add($"{r.Updated} atualizado(s)");
         if (r.MarkedUninstalled > 0) parts.Add($"{r.MarkedUninstalled} marcado(s) como não instalado(s)");
         if (r.Ignored > 0) parts.Add($"{r.Ignored} ignorado(s) porque você removeu");
+        if (r.Merged > 0) parts.Add($"{r.Merged} duplicado(s) juntado(s)");
+        if (r.RemovedNonGames > 0) parts.Add($"{r.RemovedNonGames} programa(s) que não são jogos retirado(s)");
         ImportInfo.Severity = r.Problems.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
         ImportInfo.Title = parts.Count > 0 ? "Biblioteca atualizada: " + string.Join(", ", parts) : "Nenhum jogo novo encontrado.";
         var lines = new List<string>();

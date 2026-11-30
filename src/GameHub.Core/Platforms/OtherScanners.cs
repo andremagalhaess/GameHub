@@ -147,7 +147,7 @@ public sealed class UninstallRegistryScanner : IPlatformScanner
             if (publisher is null || name is null) continue;
             var src = Publishers.FirstOrDefault(p => publisher.StartsWith(p.Publisher, StringComparison.OrdinalIgnoreCase)).Source;
             if (src is null || LauncherNames.Any(l => name.StartsWith(l, StringComparison.OrdinalIgnoreCase))) continue;
-            if (_reg.GetValue(hive, k, "SystemComponent") == "1") continue;
+            if (_reg.GetValue(hive, k, "SystemComponent") == "1" || PlatformFilters.IsNonGame(name)) continue;
 
             var dir = _reg.GetValue(hive, k, "InstallLocation")?.Trim('"');
             var uninstall = _reg.GetValue(hive, k, "UninstallString");

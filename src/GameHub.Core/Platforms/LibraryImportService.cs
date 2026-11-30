@@ -11,6 +11,10 @@ public sealed class ImportReport
     public int Updated { get; set; }
     public int Ignored { get; set; }
     public int MarkedUninstalled { get; set; }
+    /// <summary>Entradas duplicadas da mesma instalação que foram juntadas (ex.: o mesmo jogo pela Steam e pelo EA app).</summary>
+    public int Merged { get; set; }
+    /// <summary>Programas que não são jogos (SDK, launcher…) importados por versões antigas e retirados.</summary>
+    public int RemovedNonGames { get; set; }
     public List<string> AddedTitles { get; } = new();
     public List<(string Platform, string Message)> Problems { get; } = new();
     public List<string> PlatformsFound { get; } = new();
@@ -75,9 +79,14 @@ public sealed class LibraryImportService
                 PlaytimeMinutes = Max(a.PlaytimeMinutes, b.PlaytimeMinutes),
                 LastPlayedAt = Max(a.LastPlayedAt, b.LastPlayedAt),
             }))
+            // Steam primeiro: o nome e o ID da Steam são os mais confiáveis para buscar capa depois.
+            .OrderBy(d => d.Source == GameSources.Steam ? 0 : 1)
             .ToList();
 
         var existing = _games.All();
+        var byDir = new Dictionary<string, long>();
+        foreach (var l in _sources.All())
+            if (PlatformFilters.NormalizeDir(l.InstallDir) is { } nd) byDir.TryAdd(nd, l.GameId);
         var byTitle = existing.GroupBy(g => TitleNormalizer.Normalize(g.Title)).ToDictionary(g => g.Key, g => g.First());
 
         foreach (var d in merged)
@@ -95,6 +104,7 @@ public sealed class LibraryImportService
                 game = (d.ExecutablePath is not null
                         ? existing.FirstOrDefault(g => string.Equals(g.ExecutablePath, GameRepository.NormalizePath(d.ExecutablePath), StringComparison.OrdinalIgnoreCase))
                         : null)
+                    ?? (PlatformFilters.NormalizeDir(d.InstallDir) is { } dir && byDir.TryGetValue(dir, out var gid) ? existing.FirstOrDefault(g => g.Id == gid) : null)
                     ?? byTitle.GetValueOrDefault(TitleNormalizer.Normalize(d.Title));
                 if (game is not null) report.Linked++;
             }
@@ -133,6 +143,7 @@ public sealed class LibraryImportService
                 LastPlayedAt = d.LastPlayedAt,
                 IsInstalled = d.IsInstalled,
             });
+            if (PlatformFilters.NormalizeDir(d.InstallDir) is { } newDir) byDir.TryAdd(newDir, game.Id);
             RefreshFromLinks(game);
         }
 
@@ -149,7 +160,42 @@ public sealed class LibraryImportService
                 report.MarkedUninstalled++;
             }
         }
+        CleanUp(report);
         return report;
+    }
+
+    /// <summary>
+    /// Arruma entradas criadas por versões anteriores: tira programas que não são jogos e junta duplicados
+    /// da mesma pasta de instalação. Só mexe em jogos sem nada pessoal registrado (nota, review, horas…).
+    /// </summary>
+    private void CleanUp(ImportReport report)
+    {
+        foreach (var g in _games.All())
+        {
+            if (g.Source == GameSources.Manual || !PlatformFilters.IsNonGame(g.Title) || _games.HasPersonalData(g.Id)) continue;
+            _games.Remove(g.Id); // os vínculos vão para a lista de ignorados: não voltam
+            report.RemovedNonGames++;
+        }
+
+        var groups = _sources.All()
+            .Where(l => PlatformFilters.NormalizeDir(l.InstallDir) is not null)
+            .GroupBy(l => PlatformFilters.NormalizeDir(l.InstallDir)!)
+            .Where(gr => gr.Select(l => l.GameId).Distinct().Count() > 1);
+        foreach (var gr in groups)
+        {
+            var ids = gr.Select(l => l.GameId).Distinct().ToList();
+            long keeper = gr.FirstOrDefault(l => l.Source == GameSources.Steam)?.GameId
+                         ?? ids.FirstOrDefault(_games.HasPersonalData);
+            if (keeper == 0) keeper = ids.Min();
+            foreach (var other in ids.Where(id => id != keeper))
+            {
+                if (_games.Get(other) is null || _games.HasPersonalData(other)) continue;
+                _sources.MoveLinks(other, keeper);
+                _games.Remove(other);
+                report.Merged++;
+            }
+            if (_games.Get(keeper) is { } k) RefreshFromLinks(k);
+        }
     }
 
     /// <summary>Atualiza horas da plataforma e forma de iniciar a partir dos vínculos do jogo.</summary>
